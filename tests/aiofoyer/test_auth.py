@@ -56,6 +56,18 @@ async def test_sign_in_link_opens_google_home_not_nest(google, session) -> None:
     assert payload["package_name"] == "com.google.Chromecast"
 
 
+async def test_sign_in_link_keeps_the_device_check_fragment(google, session) -> None:
+    """The 302 drops #igresponse, and Google rejects a sign-in that lost it."""
+    google.post(
+        ADVICE_URL, json={**ADVICE_REPLY, "uri": f"{SAFARIVC_URL}#igresponse=abc"}
+    )
+    google.get(SAFARIVC_URL, status=302, headers={"Location": SIGNIN_URL})
+
+    login = await start_login(session)
+
+    assert login.url == f"{SIGNIN_URL}#igresponse=abc"
+
+
 async def test_finish_swaps_the_code_for_tokens(google, session) -> None:
     """The code is sent with the verifier from authadvice."""
     _mock_login(google)
@@ -63,6 +75,50 @@ async def test_finish_swaps_the_code_for_tokens(google, session) -> None:
     address = f"{REDIRECT_URI}?login=code&code=4/0Acode"
 
     tokens = await login.finish(session, f"  Location: {address}  ")
+
+    assert tokens.refresh_token == "secret-refresh-token"
+    assert tokens.account_id == "123"
+    assert tokens.email == "secret@example.com"
+    exchange = next(
+        form for _, url, form, _ in google.mock_calls if str(url) == TOKEN_URL
+    )
+    assert exchange["code"] == "4/0Acode"
+    assert exchange["code_verifier"] == "secret-code-verifier"
+    assert exchange["client_id"] == "936475272427.apps.googleusercontent.com"
+
+
+async def test_finish_accepts_the_console_line_chrome_prints(google, session) -> None:
+    """Chrome stays on the sign-in page and only logs the blocked callback."""
+    _mock_login(google)
+    login = await start_login(session)
+    address = f"{REDIRECT_URI}?login=code&authorization_code=4/0Acode"
+    pasted = (
+        "Failed to launch "
+        f"'{address}' because the scheme does not have a registered handler."
+    )
+
+    tokens = await login.finish(session, pasted)
+
+    assert tokens.refresh_token == "secret-refresh-token"
+    exchange = next(
+        form for _, url, form, _ in google.mock_calls if str(url) == TOKEN_URL
+    )
+    assert exchange["code"] == "4/0Acode"
+
+
+async def test_finish_accepts_the_safarivc_redirect(google, session) -> None:
+    """Firefox reports the callback inside SafariVCRedirect."""
+    from urllib.parse import quote
+
+    _mock_login(google)
+    login = await start_login(session)
+    address = f"{REDIRECT_URI}?login=code&code=4/0Acode"
+    pasted = (
+        'Prevented navigation to "https://accounts.google.com/SafariVCRedirect'
+        f'?redirect_uri={quote(address, safe="")}" due to an unknown protocol.'
+    )
+
+    tokens = await login.finish(session, pasted)
 
     assert tokens.refresh_token == "secret-refresh-token"
     assert tokens.account_id == "123"

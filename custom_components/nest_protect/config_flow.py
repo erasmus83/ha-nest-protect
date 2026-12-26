@@ -397,7 +397,8 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Handle signing in to Google Home, which doesn't involve Nest.
 
         Google redirects to an address that only the Google Home app can open, so
-        the user copies it from the browser's developer tools.
+        the user copies it from the browser. The sign-in has to run in a private
+        window: a profile already signed in to Google is rejected as unsafe.
         """
         session = async_create_clientsession(self.hass)
         errors: dict[str, str] = {}

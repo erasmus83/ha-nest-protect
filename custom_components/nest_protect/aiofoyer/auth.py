@@ -16,7 +16,7 @@ import uuid
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlsplit
 
 from aiohttp import ClientError, ClientTimeout
 
@@ -367,22 +367,42 @@ async def _browser_url(session: ClientSession, uri: str) -> str:
         raise FoyerResponseError(
             "Google redirected the sign-in off accounts.google.com"
         )
+    # The device-check answer lives in the fragment, which the 302 never sees.
+    if parsed.fragment and not next_parsed.fragment:
+        next_url = f"{next_url}#{parsed.fragment}"
     return next_url
+
+
+def _callback_address(pasted: str) -> str | None:
+    """Return the Google Home callback hidden in whatever the user pasted."""
+    text = pasted.strip()
+    for candidate in (text, unquote(text)):
+        match = _REDIRECT_PATTERN.search(candidate)
+        if match is not None:
+            return match.group()
+        for part in urlsplit(candidate).query.split("&"):
+            if not part.startswith("redirect_uri="):
+                continue
+            nested = unquote(part.removeprefix("redirect_uri="))
+            match = _REDIRECT_PATTERN.search(nested)
+            if match is not None:
+                return match.group()
+    return None
 
 
 def _callback_code(pasted: str) -> str:
     """Return the authorization code from a pasted callback address."""
-    match = _REDIRECT_PATTERN.search(pasted.strip())
-    if match is None:
+    address = _callback_address(pasted)
+    if address is None:
         raise FoyerAuthError(
             "That isn't the address Google redirected to. "
             f"It starts with {REDIRECT_URI}"
         )
-    parsed = urlsplit(match.group())
+    parsed = urlsplit(address)
     query = parse_qs(parsed.query)
     if error := query.get("error"):
         raise FoyerAuthError(f"Google didn't complete the sign-in: {error[0]}")
-    code = (query.get("code") or [""])[0]
+    code = (query.get("code") or query.get("authorization_code") or [""])[0]
     if not code:
         raise FoyerAuthError("That address is incomplete: it has no code")
     return code

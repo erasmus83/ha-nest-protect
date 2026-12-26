@@ -97,7 +97,7 @@ This method signs in as the **Google Home** app, not the Nest app, and reads you
 
 The Nest iOS OAuth client used by earlier experiments can disappear when Google retires the Nest app. This sign-in uses the Google Home / Chromecast client instead.
 
-To sign in, choose **Google Home (experimental)** and follow the steps in the form. You need Chrome on a computer, because you copy a value from its Developer Tools.
+To sign in, choose **Google Home (experimental)** and follow the steps in the form. Copy the sign-in URL into a **private / Incognito** window: a Chrome profile that is already signed in to Google is rejected as unsafe. After you sign in, paste the Console line that contains `authCallback`.
 
 To switch an existing entry, go to **Settings → Devices & services → Nest Protect**, open the entry's menu (⋮) and choose **Reconfigure**, or use the re-authentication prompt. Home Assistant matches your Protects by the device ID that Nest gave them, so their devices, entities and history are kept. If it can't match them, it changes nothing.
 

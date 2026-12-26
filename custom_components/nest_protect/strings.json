@@ -16,12 +16,12 @@
       },
       "google_home": {
         "title": "Sign in to Google Home (experimental)",
-        "description": "**Experimental:** this signs in as the Google Home app, not the Nest app. It reads your Protects from Google Home and doesn't use home.nest.com, browser cookies or a master token. It can't change settings, and it leaves out some sensors, temperature sensors and locks. The README has the full list.\n\n1. On a computer, open the [Google Home sign-in page]({login_url}) in Chrome. Don't sign in yet.\n2. On that page, open **Developer Tools** (F12, or Option+Command+I on a Mac), select the **Network** tab and select **Preserve log**.\n3. Sign in with the Google account that has your Protects, and allow access.\n4. The page then seems to do nothing, which is expected. In the **Network** tab, press Ctrl+F (Command+F on a Mac) and search for `authCallback`.\n5. Open the result and copy the whole **Location** value, which starts with `com.google.sso.`.\n6. Paste it here within a few minutes.\n\n⚠️ Do not share this value. It gives access to your Google Home account.",
+        "description": "**Experimental:** this signs in as the Google Home app, not the Nest app. It reads your Protects from Google Home and doesn't use home.nest.com, browser cookies or a master token. It can't change settings, and it leaves out some sensors, temperature sensors and locks. The README has the full list.\n\nUse a **private / Incognito** window. A Chrome profile that is already signed in to Google does not show those accounts here, and Google then rejects the sign-in as unsafe.\n\n1. Copy this sign-in URL, then open a private window and paste it there:\n{login_url}\n2. Open **Developer Tools** (F12, or Option+Command+I on a Mac) and select the **Console** tab.\n3. Sign in with the Google account that has your Protects, and allow access.\n4. The page then seems to do nothing, which is expected. In the Console, copy the line that contains `authCallback`.\n5. Paste that line here within a few minutes. The Network **Location** value that starts with `com.google.sso.` also works.\n\n⚠️ Do not share this value. It gives access to your Google Home account.",
         "data": {
-          "redirect": "Location value"
+          "redirect": "Callback"
         },
         "data_description": {
-          "redirect": "Starts with com.google.sso. and contains code="
+          "redirect": "The Console line with authCallback, or the Location value that starts with com.google.sso."
         }
       },
       "master_token": {
