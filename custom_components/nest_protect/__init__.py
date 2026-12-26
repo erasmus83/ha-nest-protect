@@ -33,6 +33,7 @@ from .const import (
     CONF_ACCOUNT_TYPE,
     CONF_ANDROID_ID,
     CONF_COOKIES,
+    CONF_FOYER_DEVICE_ID,
     CONF_FOYER_TOKEN,
     CONF_GOOGLE_EMAIL,
     CONF_HOMES,
@@ -198,6 +199,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: NestProtectConfigEntry) 
     session_manager: NestSessionManager | None = None
 
     if CONF_FOYER_TOKEN in entry.data:
+        if CONF_FOYER_DEVICE_ID not in entry.data:
+            raise ConfigEntryAuthFailed(
+                "Google Home sign-in is incomplete. Reconfigure the integration."
+            )
         foyer = FoyerCoordinator(hass, entry)
         await foyer.async_config_entry_first_refresh()
         # An entry that used to sign in to Nest has a session stored.

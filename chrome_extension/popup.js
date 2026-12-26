@@ -8,26 +8,13 @@ const authCodeField = document.getElementById("auth_code");
 const debugToggle = document.getElementById("debug_toggle");
 const debugArea = document.getElementById("debug_area");
 const debugLog = document.getElementById("debug_log");
-const debugDecoded = document.getElementById("debug_decoded");
-const debugIssueToken = document.getElementById("debug_issue_token");
-const debugCookies = document.getElementById("debug_cookies");
 
 let debugVisible = false;
 let debugInterval = null;
+let pollInterval = null;
 
-function updateDecodedFields() {
-  if (!debugVisible || !authCodeField.value) {
-    debugDecoded.style.display = "none";
-    return;
-  }
-  try {
-    const decoded = JSON.parse(atob(authCodeField.value));
-    debugIssueToken.value = decoded.issue_token ?? "";
-    debugCookies.value = decoded.cookies ?? "";
-    debugDecoded.style.display = "block";
-  } catch (e) {
-    debugDecoded.style.display = "none";
-  }
+function setStatus(msg, type) {
+  statusArea.innerHTML = `<div class="status ${type}">${msg}</div>`;
 }
 
 function refreshLogs() {
@@ -48,27 +35,28 @@ debugToggle.addEventListener("click", () => {
     debugInterval = setInterval(refreshLogs, 500);
   } else {
     clearInterval(debugInterval);
-    debugInterval = null;
   }
-  updateDecodedFields();
 });
 
-let pollInterval = null;
-
-function setStatus(msg, type) {
-  statusArea.innerHTML = `<div class="status ${type}">${msg}</div>`;
+function showCallback(callback) {
+  stopPolling();
+  authCodeField.value = callback;
+  outputArea.style.display = "block";
+  extractBtn.disabled = false;
+  extractBtn.textContent = "Capture Google Home callback";
+  setStatus(
+    "Callback captured. Copy it and paste it into Home Assistant.",
+    "success"
+  );
 }
 
 function startPolling() {
   stopPolling();
   pollInterval = setInterval(() => {
     browser.runtime.sendMessage({ action: "getStatus" }).then((r) => {
-      if (r && r.issueToken && r.cookies) {
-        stopPolling();
-        buildCode(r.issueToken, r.cookies);
-      }
+      if (r?.callback) showCallback(r.callback);
     });
-  }, 500);
+  }, 400);
 }
 
 function stopPolling() {
@@ -78,33 +66,14 @@ function stopPolling() {
   }
 }
 
-function buildCode(issueToken, cookies) {
-  const payload = JSON.stringify({
-    issue_token: issueToken,
-    cookies: cookies,
-  });
-  const code = btoa(payload);
-
-  authCodeField.value = code;
-  outputArea.style.display = "block";
-  updateDecodedFields();
-  extractBtn.disabled = false;
-  extractBtn.textContent = "Extract Credentials";
-  setStatus(
-    "Credentials captured! Copy the code below and paste it into Home Assistant.",
-    "success"
-  );
-}
-
-// On popup open, check if already captured
 browser.runtime.sendMessage({ action: "getStatus" }).then((r) => {
-  if (r && r.issueToken && r.cookies) {
-    buildCode(r.issueToken, r.cookies);
-  } else if (r && r.listening) {
+  if (r?.callback) {
+    showCallback(r.callback);
+  } else if (r?.listening) {
     extractBtn.disabled = true;
     extractBtn.textContent = "Waiting...";
     setStatus(
-      "Waiting for credentials... Open or refresh <b>home.nest.com</b> and sign in.",
+      "Waiting for the Google Home callback. Open the sign-in link from Home Assistant and finish signing in.",
       "info"
     );
     startPolling();
@@ -116,15 +85,16 @@ extractBtn.addEventListener("click", () => {
   extractBtn.textContent = "Waiting...";
   outputArea.style.display = "none";
 
-  browser.runtime.sendMessage({ action: "reset" }).then(() => {
-    return browser.runtime.sendMessage({ action: "startCapture" });
-  }).then(() => {
-    setStatus(
-      "Opening home.nest.com... Sign in if needed. Credentials will be captured automatically.",
-      "info"
-    );
-    startPolling();
-  });
+  browser.runtime
+    .sendMessage({ action: "reset" })
+    .then(() => browser.runtime.sendMessage({ action: "startCapture" }))
+    .then(() => {
+      setStatus(
+        "Listening. Open the Home Assistant sign-in link in Incognito and finish signing in. The page may stay on loading; that is normal.",
+        "info"
+      );
+      startPolling();
+    });
 });
 
 copyBtn.addEventListener("click", () => {

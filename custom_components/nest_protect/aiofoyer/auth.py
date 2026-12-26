@@ -8,15 +8,17 @@ with issuetoken. home.nest.com is not contacted.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import os
 import re
 import time
 import uuid
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlsplit
+from urllib.parse import parse_qs, parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from aiohttp import ClientError, ClientTimeout
 
@@ -39,12 +41,7 @@ REDIRECT_URI = (
 PACKAGE_NAME = "com.google.Chromecast"
 APP_VERSION = "3.11"
 LIB_VER = "3.4"
-USER_AGENT = "com.google.Chromecast/3.11 iSL/3.4 iPhone/17.5 hw/iPhone15_2 (gzip)"
-# safarivc answers 400 to a desktop Chrome UA. Safari gets the 302 to sign-in.
-SAFARI_USER_AGENT = (
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
-    "(KHTML, like Gecko) Version/18.1 Safari/605.1.15"
-)
+USER_AGENT = "com.google.Chromecast/3.11 iSL/3.4 iPhone/26.2 hw/iPhone17_3 (gzip)"
 
 # nest-account is a Google permission, not a nest.com session. homegraph is
 # optional: Foyer accepted nest-account alone in #728.
@@ -160,61 +157,84 @@ class Login:
 
 async def start_login(session: ClientSession) -> Login:
     """Ask Google Home for a sign-in URL the user can open in Chrome."""
+    from .iosguard import (
+        DEVICE_MODEL,
+        DEVICE_OS,
+        ChallengeRetryError,
+        answer_challenge,
+        pack_challenge_request,
+    )
+
     device_id = str(uuid.uuid4()).upper()
-    status, content = await post(
-        session,
-        ADVICE_URL,
-        json.dumps(
+    bundle_id = str(uuid.uuid4()).upper()
+    last_error: Exception | None = None
+    attempts = 25
+    for attempt in range(attempts):
+        request_id = int.from_bytes(os.urandom(8), "little")
+        status, content = await post(
+            session,
+            ADVICE_URL,
+            json.dumps(
+                {
+                    "external_browser": True,
+                    "report_user_id": True,
+                    "system_version": DEVICE_OS,
+                    "app_version": APP_VERSION,
+                    "user_id": [],
+                    "safari_authentication_session": False,
+                    "request_trigger": "ADD_ACCOUNT",
+                    "lib_ver": LIB_VER,
+                    "package_name": PACKAGE_NAME,
+                    "redirect_uri": REDIRECT_URI,
+                    "device_name": "iPhone",
+                    "client_id": CLIENT_ID,
+                    "mediator_client_id": MEDIATOR_CLIENT_ID,
+                    "device_id": device_id,
+                    "hl": "en-US",
+                    "device_model": DEVICE_MODEL,
+                    "device_challenge_request": pack_challenge_request(request_id),
+                }
+            ),
             {
-                "external_browser": True,
-                "report_user_id": True,
-                "system_version": "17.5",
-                "app_version": APP_VERSION,
-                "user_id": [],
-                "safari_authentication_session": False,
-                "request_trigger": "ADD_ACCOUNT",
-                "lib_ver": LIB_VER,
-                "package_name": PACKAGE_NAME,
-                "redirect_uri": REDIRECT_URI,
-                "device_name": "iPhone",
-                "client_id": CLIENT_ID,
-                "mediator_client_id": MEDIATOR_CLIENT_ID,
-                "device_id": device_id,
-                "hl": "en-US",
-                "device_model": "iPhone15,2",
-            }
-        ),
-        {
-            "Content-Type": "application/json",
-            "User-Agent": USER_AGENT,
-            "Accept-Language": "en-US,en;q=0.9",
-        },
-    )
-    if not isinstance(content, dict):
-        raise FoyerResponseError(
-            f"Google's sign-in advice isn't a JSON object (HTTP {status})"
+                "Content-Type": "application/json",
+                "User-Agent": USER_AGENT,
+                "Accept-Language": "en-US,en;q=0.9",
+            },
         )
-    if status != HTTPStatus.OK:
-        raise FoyerRefusedError(
-            f"Google refused to start a Google Home sign-in (HTTP {status})"
+        if not isinstance(content, dict):
+            raise FoyerResponseError(
+                f"Google's sign-in advice isn't a JSON object (HTTP {status})"
+            )
+        if status != HTTPStatus.OK:
+            raise FoyerRefusedError(
+                f"Google refused to start a Google Home sign-in (HTTP {status})"
+            )
+        challenge = content.get("iosguard_challenge")
+        if not isinstance(challenge, dict):
+            raise FoyerResponseError("Google's sign-in advice has no device check")
+        try:
+            igresponse = await answer_challenge(
+                challenge, request_id, device_id, bundle_id
+            )
+        except ChallengeRetryError as error:
+            last_error = error
+            if attempt < attempts - 1:
+                await asyncio.sleep(0.35)
+                continue
+            raise FoyerAuthError("Google's device check failed") from error
+        verifier = content.get("code_verifier")
+        uri = content.get("uri")
+        if not isinstance(verifier, str) or not verifier:
+            raise FoyerResponseError("Google's sign-in advice has no code verifier")
+        if not isinstance(uri, str) or not uri:
+            raise FoyerResponseError("Google's sign-in advice has no sign-in URL")
+        return Login(
+            f"{_browser_url(uri).split('#', 1)[0]}#igresponse={igresponse}",
+            verifier,
+            device_id,
+            REDIRECT_URI,
         )
-    if content.get("iosguard_challenge"):
-        raise FoyerAuthError(
-            "Google asked for the Google Home app's device check. "
-            "This build can't complete that check."
-        )
-    verifier = content.get("code_verifier")
-    uri = content.get("uri")
-    if not isinstance(verifier, str) or not verifier:
-        raise FoyerResponseError("Google's sign-in advice has no code verifier")
-    if not isinstance(uri, str) or not uri:
-        raise FoyerResponseError("Google's sign-in advice has no sign-in URL")
-    return Login(
-        await _browser_url(session, uri),
-        verifier,
-        device_id,
-        REDIRECT_URI,
-    )
+    raise FoyerAuthError("Google's device check failed") from last_error
 
 
 async def refresh_access_token(
@@ -337,40 +357,32 @@ async def _account(session: ClientSession, access_token: str) -> tuple[str, str 
     return account_id, email if isinstance(email, str) else None
 
 
-async def _browser_url(session: ClientSession, uri: str) -> str:
-    """Turn the safarivc URL into one Chrome can open."""
+def _browser_url(uri: str) -> str:
+    """Return the sign-in URL the user's browser should open.
+
+    authadvice answers with /embedded/setup/v2/safarivc. That first hop sets
+    __Host-GAPS. If Home Assistant follows the redirect, the cookie stays on
+    the server and Google later rejects the browser sign-in as unsafe.
+    """
     parsed = urlsplit(uri)
     if parsed.scheme != "https" or parsed.netloc != "accounts.google.com":
         raise FoyerResponseError(
             "Google's sign-in URL isn't an accounts.google.com address"
         )
-    if parsed.path != "/embedded/setup/v2/safarivc":
-        return uri
-    try:
-        async with session.get(
-            uri,
-            headers={"User-Agent": SAFARI_USER_AGENT},
-            timeout=TIMEOUT,
-            allow_redirects=False,
-        ) as response:
-            location = response.headers.get("Location")
-            status = response.status
-    except (ClientError, TimeoutError) as error:
-        raise FoyerUnavailableError(
-            f"Couldn't reach Google ({type(error).__name__})"
-        ) from error
-    if status not in {301, 302, 303, 307, 308} or not location:
-        raise FoyerAuthError("Google didn't start the Google Home sign-in page")
-    next_url = urljoin(uri, location)
-    next_parsed = urlsplit(next_url)
-    if next_parsed.scheme != "https" or next_parsed.netloc != "accounts.google.com":
-        raise FoyerResponseError(
-            "Google redirected the sign-in off accounts.google.com"
-        )
-    # The device-check answer lives in the fragment, which the 302 never sees.
-    if parsed.fragment and not next_parsed.fragment:
-        next_url = f"{next_url}#{parsed.fragment}"
-    return next_url
+    # Google leaves a raw '?' inside redirect_uri (.../authCallback?login=code).
+    # OAuth query values have to be percent-encoded, including ':' and '?'.
+    return _encode_signin_url(uri)
+
+
+def _encode_signin_url(url: str) -> str:
+    """Percent-encode the sign-in query so redirect_uri stays one parameter."""
+    parsed = urlsplit(url)
+    if not parsed.query:
+        return url
+    query = urlencode(parse_qsl(parsed.query, keep_blank_values=True))
+    return urlunsplit(
+        (parsed.scheme, parsed.netloc, parsed.path, query, parsed.fragment)
+    )
 
 
 def _callback_address(pasted: str) -> str | None:

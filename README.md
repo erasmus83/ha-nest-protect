@@ -17,7 +17,7 @@ Nest x Yale locks on the same account are also supported. Each lock exposes a `l
 - Only Google Accounts are supported, there is no plan to support legacy Nest accounts
 - When Nest Protect (wired) occupancy is triggered, it will stay 'on' for 10 minutes. (API limitation)
 - Nest Protect firmware 5.0 and later (5.0rc31, 5.0rc38) no longer reports occupancy to Nest, so the occupancy sensor of those devices is shown as unavailable instead of a frozen value. It becomes available again once the Protect reports a change. ([#476](https://github.com/iMicknl/ha-nest-protect/issues/476))
-- Only _cookie authentication_ is supported as Google removed the API key authentication method. This means that you need to login to the Nest website at least once to generate a cookie. This cookie will be used to authenticate with the Nest API. The cookie will be stored in the Home Assistant configuration folder and will be used for future requests. If you logout from your browser or change your password, you need to reautenticate and and replace the current issue_token and cookies.
+- Sign-in uses the Google Home app flow. Google can change or block that unofficial flow at any time.
 
 ## Installation
 
@@ -39,65 +39,46 @@ Copy the `custom_components/nest_protect` to your custom_components folder and r
 
 ## Authentication
 
-The values of "issue_token" and "cookies" are specific to your Google Account. You only need to retrieve them once, as long as you stay logged into your Google Account.
-
-### Recommended: Nest Auth Helper extension
-
-The easiest way to get your credentials is with the **Nest Auth Helper** browser extension, which works in Chrome, Edge and Firefox (121+):
-
-1. Download [`nest-auth-helper.zip`](https://github.com/iMicknl/ha-nest-protect/releases/latest/download/nest-auth-helper.zip) from the latest release and unzip it.
-1. Load the extension:
-   - **Chrome/Edge**: go to `chrome://extensions`, enable **Developer mode**, and click **Load unpacked** to load the unzipped folder.
-   - **Firefox**: go to `about:debugging` → **This Firefox** → **Load Temporary Add-on**, and select `manifest.json` in the unzipped folder.
-1. Sign in to [home.nest.com](https://home.nest.com).
-1. Click the extension icon → **Extract Credentials** → **Copy Code**.
-1. Paste the code into the Home Assistant configuration flow.
-
-Keep the extension installed — you may need it again if Home Assistant requests re-authentication.
-
-> [!TIP]
-> **Getting credentials that last.** Google can end a captured session within hours if the browser you captured it from keeps using the same Google sign-in. Users report the longest-lasting credentials when they:
->
-> - capture in a **separate browser profile** that is only used for this (Firefox works well; Chrome/Edge captures have more often expired within hours),
-> - close that profile right after copying the code, **without signing out**, and don't use Google in it afterwards.
->
-> If your cookie string contains `__Secure-1PSIDTS` or `__Secure-3PSIDTS`, the session may be bound to that browser and expire sooner.
->
-> If you capture from the browser you use every day and it stays open and signed in to Google, it rotates the shared session in the background and Home Assistant gets logged out, often within hours (`USER_LOGGED_OUT - No active session found` in the log). In that case use the [master token](#experimental-master-token) instead: it doesn't depend on browser cookies.
-
-### Manual: Developer Tools
-
-If you prefer not to use the extension, you can extract the credentials manually using Chrome/Edge DevTools.
-
-> **Important:** Third-party cookies must be enabled for `home.nest.com`, otherwise the site will enter a redirect loop. Do **not** use an Incognito/Private window, as these block third-party cookies by default.
->
-> - **Chrome**: Settings → Privacy and Security → Third-party cookies → Allow third-party cookies (or add `home.nest.com` to "Sites that can always use cookies").
-> - **Edge**: Settings → Cookies and site permissions → Manage and delete cookies and site data → Disable "Block third-party cookies."
-
-1. Open a Chrome/Edge browser tab (regular window, not incognito).
-1. Open Developer Tools (F12 or View → Developer → Developer Tools).
-1. Click on the **Network** tab. Make sure **Preserve Log** is checked.
-1. In the **Filter** box, enter `issueToken`.
-1. Go to [home.nest.com](https://home.nest.com), and click **Sign in with Google**. Log into your account.
-1. One network call (beginning with `iframerpc`) will appear in the Dev Tools window. Click on it.
-1. In the Headers tab, under General, copy the entire **Request URL** (beginning with `https://accounts.google.com`). This is your `issue_token`.
-1. In the **Filter** box, enter `oauth2/iframe`.
-1. Several network calls will appear in the Dev Tools window. Click on the last iframe call.
-1. In the **Headers** tab, under **Request Headers**, copy the entire **cookie** value (the whole string with many field/value pairs — do not include the `cookie:` name). This is your `cookies`.
-1. Do not log out of home.nest.com, as this will invalidate your credentials. Just close the browser tab.
-
-(adapted from [homebridge-nest documentation](https://github.com/chrisjshull/homebridge-nest))
-
-### Experimental: Google Home
-
 > [!WARNING]
-> **Experimental.** This uses an unofficial Google service, which Google might change or block at any time. Don't rely on it as your only smoke or CO alert: the Protect itself is the alarm.
+> **Experimental.** This signs in as the Google Home app and uses an unofficial Google service, which Google might change or block at any time. Don't rely on it as your only smoke or CO alert: the Protect itself is the alarm.
 
-This method signs in as the **Google Home** app, not the Nest app, and reads your Protects from Google Home. It doesn't contact `home.nest.com`, and it needs no browser cookies or master token. Home Assistant stores a refresh token for that Google Home sign-in, in its configuration and backups.
+Home Assistant signs in as the **Google Home** app, not the Nest app, and reads your Protects from Google Home. It doesn't contact `home.nest.com`, and it needs no browser cookies or master token. Home Assistant stores a refresh token for that Google Home sign-in, in its configuration and backups.
 
 The Nest iOS OAuth client used by earlier experiments can disappear when Google retires the Nest app. This sign-in uses the Google Home / Chromecast client instead.
 
-To sign in, choose **Google Home (experimental)** and follow the steps in the form. Copy the sign-in URL into a **private / Incognito** window: a Chrome profile that is already signed in to Google is rejected as unsafe. After you sign in, paste the Console line that contains `authCallback`.
+The setup form offers two ways to finish the same Google Home sign-in:
+
+- **Use the Chrome Extension** — the extension captures the callback Google tries to send to the Google Home app.
+- **Enter the callback manually** — you copy that callback from the browser Network tab.
+
+Use a **private / Incognito** window. A Chrome profile that is already signed in to Google is rejected as unsafe. On desktop the Google page can stay stuck on loading after sign-in. That is normal: Google tries to hand the result back to the Google Home app with the `com.google.sso.…` scheme, and a desktop browser has no handler for it. The Console then shows `Failed to launch 'com.google.sso.…' because the scheme does not have a registered handler.`
+
+### Nest Auth Helper extension
+
+The **Nest Auth Helper** extension captures the Google Home callback. It no longer reads `home.nest.com` cookies.
+
+1. Download or unzip `nest-auth-helper.zip` and load it:
+   - **Chrome/Edge**: go to `chrome://extensions`, enable **Developer mode**, and click **Load unpacked**.
+   - **Firefox**: go to `about:debugging` → **This Firefox** → **Load Temporary Add-on**, and select `manifest.json`.
+1. Open the extension details and enable **Allow in Incognito**.
+1. In Home Assistant, choose **Use the Chrome Extension**.
+1. Click the extension icon → **Capture Google Home callback**.
+1. Right-click the sign-in link in the Home Assistant form and open it in a private / Incognito window.
+1. Sign in with the Google account that has your Protects, and allow access.
+1. When the page stays on loading, open the extension again, copy the callback, and paste it into Home Assistant.
+
+The callback is the `com.google.sso.…:/authCallback` address with the one-time `authorization_code`. Home Assistant exchanges it for the Google Home refresh token. Keep the extension installed if you need to sign in again.
+
+### Manual: Network Location
+
+If you prefer not to use the extension:
+
+1. In Home Assistant, choose **Enter the callback manually**.
+1. Right-click the sign-in link and open it in a private / Incognito window.
+1. Open Developer Tools and select the **Network** tab.
+1. Sign in with the Google account that has your Protects, and allow access.
+1. When the page stays on loading, copy the **Location** value that starts with `com.google.sso.` and contains `authCallback`.
+1. Paste that value into Home Assistant within a few minutes.
 
 To switch an existing entry, go to **Settings → Devices & services → Nest Protect**, open the entry's menu (⋮) and choose **Reconfigure**, or use the re-authentication prompt. Home Assistant matches your Protects by the device ID that Nest gave them, so their devices, entities and history are kept. If it can't match them, it changes nothing.
 
@@ -115,26 +96,6 @@ It doesn't have the following. If you switch an existing entry, these entities b
 - Temperature sensors and Nest × Yale locks.
 
 Home Assistant asks for the state of your Protects every 30 seconds. If Google leaves one Protect's readings out of three answers in a row, its entities become unknown. If there's no answer at all for five minutes, all the entities become unavailable.
-
-### Experimental: Master token
-
-> [!WARNING]
-> **Experimental.** This uses an unofficial Google sign-in flow, which Google may change or block at any time. The master token gives lasting access to your whole Google account, not just Nest, and is stored in your Home Assistant configuration and backups. Treat it like your password and keep your backups safe.
-
-Instead of browser cookies, you can sign in with a master token, the same kind of long-lived login the mobile apps use:
-
-1. Open a private/incognito window on a desktop browser and go to [accounts.google.com/EmbeddedSetup](https://accounts.google.com/EmbeddedSetup).
-1. Sign in with the Google account that owns your Nest devices. 2-step verification and passkeys are fine.
-1. If asked **"Who will be using this device?"**, choose **I will be using this device**, then click **I agree**. The page may then show a spinner forever; that is expected.
-1. Open Developer Tools (F12) → **Application** (Chrome/Edge) or **Storage** (Firefox) → **Cookies** → `https://accounts.google.com`.
-1. Copy the value of the `oauth_token` cookie (it starts with `oauth2_4/`).
-1. In Home Assistant, choose **Master token (experimental)**, then enter your Google email and paste the value.
-
-The `oauth_token` expires within minutes and works only once, so paste it right away. If setup fails, repeat the steps to get a new one.
-
-To switch an existing entry from browser cookies to a master token, go to **Settings → Devices & services → Nest Protect**, open the entry's menu (⋮) and choose **Reconfigure**, or use the re-authentication prompt when Home Assistant asks for it. Then pick **Master token (experimental)** and follow the steps above. Your devices and entities are kept.
-
-Home Assistant exchanges it for a master token and keeps you signed in with it. It stops working if you change your Google password or Google signs it out for security reasons; Home Assistant then asks you to re-authenticate. To revoke it yourself, change your Google password.
 
 ## Advanced
 

@@ -267,29 +267,18 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Handle auth method selection."""
         if user_input:
             method = user_input["method"]
-            if method == "google_home":
-                return await self.async_step_google_home()
-            if method == "master_token":
-                return await self.async_step_master_token()
             if method == "extension":
-                return await self.async_step_extension()
-            return await self.async_step_account_link()
+                return await self.async_step_google_home_extension()
+            return await self.async_step_google_home()
 
-        entry = self._entry_being_updated()
-        uses_foyer = entry is not None and CONF_FOYER_TOKEN in entry.data
         return self.async_show_form(
             step_id="auth_method",
             data_schema=vol.Schema(
                 {
-                    vol.Required(
-                        "method",
-                        default="google_home" if uses_foyer else "extension",
-                    ): vol.In(
+                    vol.Required("method", default="extension"): vol.In(
                         {
-                            "extension": "Use the Chrome Extension (recommended)",
-                            "manual": "Enter credentials manually",
-                            "google_home": "Google Home (experimental)",
-                            "master_token": "Master token (experimental)",
+                            "extension": "Use the Chrome Extension",
+                            "manual": "Enter the callback manually",
                         }
                     ),
                 }
@@ -394,11 +383,24 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_google_home(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
-        """Handle signing in to Google Home, which doesn't involve Nest.
+        """Handle signing in to Google Home by pasting the callback."""
+        return await self._async_google_home_form("google_home", user_input)
+
+    async def async_step_google_home_extension(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Handle signing in to Google Home with the callback from the extension."""
+        return await self._async_google_home_form("google_home_extension", user_input)
+
+    async def _async_google_home_form(
+        self, step_id: str, user_input: dict[str, Any] | None
+    ) -> FlowResult:
+        """Start a Google Home sign-in, then swap the callback for tokens.
 
         Google redirects to an address that only the Google Home app can open, so
-        the user copies it from the browser. The sign-in has to run in a private
-        window: a profile already signed in to Google is rejected as unsafe.
+        the user copies it from the browser or from the extension. The sign-in
+        has to run in a private window: a profile already signed in to Google is
+        rejected as unsafe.
         """
         session = async_create_clientsession(self.hass)
         errors: dict[str, str] = {}
@@ -412,7 +414,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "unknown"
             if self._foyer_login is None:
                 return self.async_show_form(
-                    step_id="google_home",
+                    step_id=step_id,
                     data_schema=vol.Schema({vol.Required(CONF_REDIRECT): str}),
                     description_placeholders={
                         "login_url": "https://accounts.google.com"
@@ -453,7 +455,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "no_protects"
 
         return self.async_show_form(
-            step_id="google_home",
+            step_id=step_id,
             data_schema=vol.Schema({vol.Required(CONF_REDIRECT): str}),
             description_placeholders={"login_url": self._foyer_login.url},
             errors=errors,

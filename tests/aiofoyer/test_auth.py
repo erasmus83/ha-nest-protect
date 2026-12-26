@@ -47,17 +47,19 @@ async def test_sign_in_link_opens_google_home_not_nest(google, session) -> None:
     _mock_login(google)
     login = await start_login(session)
 
-    assert login.url == SIGNIN_URL
+    assert login.url == f"{SAFARIVC_URL}#igresponse=dGVzdA=="
     assert "733249279899" not in login.url
+    assert "/embedded/setup/v2/safarivc" in login.url
     ((_, url, body, _), *_) = google.mock_calls
     assert str(url) == ADVICE_URL
     payload = json.loads(body)
     assert payload["client_id"].startswith("498579633514-")
     assert payload["package_name"] == "com.google.Chromecast"
+    assert payload["device_challenge_request"]
 
 
 async def test_sign_in_link_keeps_the_device_check_fragment(google, session) -> None:
-    """The 302 drops #igresponse, and Google rejects a sign-in that lost it."""
+    """The device-check answer lives in the fragment and has to stay on the URL."""
     google.post(
         ADVICE_URL, json={**ADVICE_REPLY, "uri": f"{SAFARIVC_URL}#igresponse=abc"}
     )
@@ -65,7 +67,28 @@ async def test_sign_in_link_keeps_the_device_check_fragment(google, session) -> 
 
     login = await start_login(session)
 
-    assert login.url == f"{SIGNIN_URL}#igresponse=abc"
+    assert login.url == f"{SAFARIVC_URL}#igresponse=dGVzdA=="
+
+
+async def test_sign_in_link_encodes_the_redirect_uri_query(google, session) -> None:
+    """authadvice leaves a raw '?' in redirect_uri, which OAuth requires encoded."""
+    raw = (
+        "https://accounts.google.com/embedded/setup/v2/safarivc"
+        f"?redirect_uri={REDIRECT_URI}?login%3Dcode"
+        "&scope=https://www.google.com/accounts/OAuthLogin"
+    )
+    google.post(ADVICE_URL, json={**ADVICE_REPLY, "uri": raw})
+
+    login = await start_login(session)
+
+    assert login.url.count("?") == 1
+    assert "authCallback?login" not in login.url
+    assert (
+        "redirect_uri=com.google.sso.498579633514-hhlrn8mcjv1427j0s19dgfoe5cqaba4l"
+        "%3A%2FauthCallback%3Flogin%3Dcode"
+    ) in login.url
+    assert "/embedded/setup/v2/safarivc" in login.url
+    assert login.url.endswith("#igresponse=dGVzdA==")
 
 
 async def test_finish_swaps_the_code_for_tokens(google, session) -> None:
@@ -152,11 +175,18 @@ async def test_finish_rejects_a_bad_address(google, session, pasted, message) ->
         await login.finish(session, pasted)
 
 
-async def test_start_login_refuses_a_device_check(google, session) -> None:
-    """A sudden iOSGuard challenge can't be completed from Home Assistant."""
-    google.post(ADVICE_URL, json={**ADVICE_REPLY, "iosguard_challenge": {"x": "y"}})
+async def test_start_login_requires_a_device_check(google, session) -> None:
+    """Google Home sign-in is rejected later unless the URL carries igresponse."""
+    google.post(
+        ADVICE_URL,
+        json={
+            key: value
+            for key, value in ADVICE_REPLY.items()
+            if key != "iosguard_challenge"
+        },
+    )
 
-    with pytest.raises(FoyerAuthError, match="device check"):
+    with pytest.raises(FoyerResponseError, match="device check"):
         await start_login(session)
 
 

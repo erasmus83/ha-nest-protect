@@ -615,7 +615,7 @@ async def _open_form(
             result["flow_id"], {"account_type": "production"}
         )
     return await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"method": "google_home"}
+        result["flow_id"], {"method": "manual"}
     )
 
 

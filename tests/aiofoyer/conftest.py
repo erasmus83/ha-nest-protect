@@ -45,6 +45,10 @@ ADVICE_REPLY = {
     "advice_code": "EXTERNAL",
     "code_verifier": "secret-code-verifier",
     "uri": SAFARIVC_URL,
+    "iosguard_challenge": {
+        "device_challenge_setup": "setup",
+        "device_challenge": "challenge",
+    },
 }
 
 ISSUE_REPLY = {
@@ -156,6 +160,19 @@ def states_reply(*states: list[Any]) -> bytes:
 def error_reply(message: str) -> bytes:
     """Return the body of a failed Foyer call."""
     return json.dumps([7, message]).encode()
+
+
+@pytest.fixture(autouse=True)
+def _fake_device_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Skip the live iOSGuard solver. Unit tests only check the sign-in wiring."""
+
+    async def answer(*_args: object, **_kwargs: object) -> str:
+        return "dGVzdA=="
+
+    monkeypatch.setattr(
+        "custom_components.nest_protect.aiofoyer.iosguard.answer_challenge",
+        answer,
+    )
 
 
 @pytest.fixture

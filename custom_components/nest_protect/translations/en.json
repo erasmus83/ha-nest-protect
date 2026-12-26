@@ -25,19 +25,19 @@
       },
       "auth_method": {
         "title": "Authentication Method",
-        "description": "Choose how to connect your Nest account. The Chrome Extension method is recommended for most users.\n\nIf browser credentials (extension or manual) keep expiring within hours, for example because the browser you copied them from stays open and signed in to Google, use **Master token (experimental)** instead.",
+        "description": "Sign in as the Google Home app. Use the Chrome extension to capture the callback, or paste the callback yourself.",
         "data": {
           "method": "Method"
         }
       },
       "google_home": {
         "title": "Sign in to Google Home (experimental)",
-        "description": "**Experimental:** this signs in as the Google Home app, not the Nest app. It reads your Protects from Google Home and doesn't use home.nest.com, browser cookies or a master token. It can't change settings, and it leaves out some sensors, temperature sensors and locks. The README has the full list.\n\nUse a **private / Incognito** window. A Chrome profile that is already signed in to Google does not show those accounts here, and Google then rejects the sign-in as unsafe.\n\n1. Copy this sign-in URL, then open a private window and paste it there:\n{login_url}\n2. Open **Developer Tools** (F12, or Option+Command+I on a Mac) and select the **Console** tab.\n3. Sign in with the Google account that has your Protects, and allow access.\n4. The page then seems to do nothing, which is expected. In the Console, copy the line that contains `authCallback`.\n5. Paste that line here within a few minutes. The Network **Location** value that starts with `com.google.sso.` also works.\n\n⚠️ Do not share this value. It gives access to your Google Home account.",
+        "description": "**Experimental:** this signs in as the Google Home app, not the Nest app. It reads your Protects from Google Home and doesn't use home.nest.com, browser cookies or a master token.\n\nUse a **private / Incognito** window. A Chrome profile that is already signed in to Google does not show those accounts here, and Google then rejects the sign-in as unsafe.\n\n1. Right-click this link and open it in a private / Incognito window: [Sign in to Google Home]({login_url})\n2. Open **Developer Tools** (F12, or Option+Command+I on a Mac) and select the **Network** tab.\n3. Sign in with the Google account that has your Protects, and allow access.\n4. On desktop the Google page can stay stuck on loading after you sign in. That is normal: Google tries to open the Google Home app with `com.google.sso.…`, and a desktop browser has no handler for that scheme. The Console then shows `Failed to launch 'com.google.sso.…' because the scheme does not have a registered handler.`\n5. Copy the **Location** value that starts with `com.google.sso.` and contains `authCallback`, then paste it here within a few minutes.\n\n⚠️ Do not share this value. It gives access to your Google Home account.",
         "data": {
           "redirect": "Callback"
         },
         "data_description": {
-          "redirect": "The Console line with authCallback, or the Location value that starts with com.google.sso."
+          "redirect": "The Network Location value that starts with com.google.sso. and contains authCallback."
         }
       },
       "master_token": {
@@ -52,14 +52,14 @@
           "oauth_token": "The oauth_token cookie value from accounts.google.com (starts with oauth2_4/)"
         }
       },
-      "extension": {
-        "title": "Connect with Chrome Extension",
-        "description": "1. [Download the Nest Auth Helper extension]({extension_download_url})\n2. Unzip and load it in Chrome (chrome://extensions → Developer Mode → Load Unpacked)\n3. Sign in to [home.nest.com]({nest_url})\n4. Click the extension icon → click **Extract Credentials**\n5. Copy the code and paste it below\n\n⚠️ Do not share this code — it contains your session credentials.",
+      "google_home_extension": {
+        "title": "Sign in to Google Home with the extension",
+        "description": "**Experimental:** this signs in as the Google Home app, not the Nest app.\n\n1. Load the Nest Auth Helper extension. In `chrome://extensions`, enable **Allow in Incognito**.\n2. Click the extension icon, then **Capture Google Home callback**.\n3. Right-click this link and open it in a private / Incognito window: [Sign in to Google Home]({login_url})\n4. Sign in with the Google account that has your Protects, and allow access.\n5. On desktop the Google page can stay stuck on loading after you sign in. That is normal: Google tries to open the Google Home app with `com.google.sso.…`, and a desktop browser has no handler for that scheme.\n6. Open the extension again, copy the callback, and paste it here within a few minutes.\n\n⚠️ Do not share this value. It gives access to your Google Home account.",
         "data": {
-          "auth_code": "Authentication Code"
+          "redirect": "Callback"
         },
         "data_description": {
-          "auth_code": "The code displayed by the Nest Auth Helper extension"
+          "redirect": "The callback captured by the Nest Auth Helper extension."
         }
       },
       "account_link": {
