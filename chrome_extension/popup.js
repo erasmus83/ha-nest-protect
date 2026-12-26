@@ -1,6 +1,7 @@
 const browser = globalThis.browser ?? globalThis.chrome;
 
 const extractBtn = document.getElementById("extract_btn");
+const cancelBtn = document.getElementById("cancel_btn");
 const copyBtn = document.getElementById("copy_btn");
 const statusArea = document.getElementById("status_area");
 const outputArea = document.getElementById("output_area");
@@ -38,16 +39,31 @@ debugToggle.addEventListener("click", () => {
   }
 });
 
+function setWaiting(waiting) {
+  extractBtn.disabled = waiting;
+  extractBtn.textContent = waiting
+    ? "Waiting..."
+    : "Capture Google Home callback";
+  cancelBtn.style.display = waiting ? "block" : "none";
+}
+
 function showCallback(callback) {
   stopPolling();
   authCodeField.value = callback;
   outputArea.style.display = "block";
-  extractBtn.disabled = false;
-  extractBtn.textContent = "Capture Google Home callback";
+  setWaiting(false);
   setStatus(
     "Callback captured. Copy it and paste it into Home Assistant.",
     "success"
   );
+}
+
+function showIdle(message) {
+  stopPolling();
+  outputArea.style.display = "none";
+  setWaiting(false);
+  if (message) setStatus(message, "info");
+  else statusArea.innerHTML = "";
 }
 
 function startPolling() {
@@ -70,8 +86,7 @@ browser.runtime.sendMessage({ action: "getStatus" }).then((r) => {
   if (r?.callback) {
     showCallback(r.callback);
   } else if (r?.listening) {
-    extractBtn.disabled = true;
-    extractBtn.textContent = "Waiting...";
+    setWaiting(true);
     setStatus(
       "Waiting for the Google Home callback. Open the sign-in link from Home Assistant and finish signing in.",
       "info"
@@ -81,8 +96,7 @@ browser.runtime.sendMessage({ action: "getStatus" }).then((r) => {
 });
 
 extractBtn.addEventListener("click", () => {
-  extractBtn.disabled = true;
-  extractBtn.textContent = "Waiting...";
+  setWaiting(true);
   outputArea.style.display = "none";
 
   browser.runtime
@@ -90,11 +104,17 @@ extractBtn.addEventListener("click", () => {
     .then(() => browser.runtime.sendMessage({ action: "startCapture" }))
     .then(() => {
       setStatus(
-        "Listening. Open the Home Assistant sign-in link in Incognito and finish signing in. The page may stay on loading; that is normal.",
+        "Listening. Open the Home Assistant sign-in link and finish signing in. The page may stay on loading; that is normal.",
         "info"
       );
       startPolling();
     });
+});
+
+cancelBtn.addEventListener("click", () => {
+  browser.runtime.sendMessage({ action: "reset" }).then(() => {
+    showIdle("Capture cancelled.");
+  });
 });
 
 copyBtn.addEventListener("click", () => {

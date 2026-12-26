@@ -398,9 +398,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Start a Google Home sign-in, then swap the callback for tokens.
 
         Google redirects to an address that only the Google Home app can open, so
-        the user copies it from the browser or from the extension. The sign-in
-        has to run in a private window: a profile already signed in to Google is
-        rejected as unsafe.
+        the user copies it from the browser or from the extension. A normal
+        browser window usually works; a private window is a fallback if Google
+        rejects the sign-in.
         """
         session = async_create_clientsession(self.hass)
         errors: dict[str, str] = {}

@@ -59,6 +59,11 @@ button.copy-btn {
   margin-top: 8px;
 }
 button.copy-btn:hover { background: #388e3c; }
+button.cancel-btn {
+  background: #757575;
+  margin-top: 8px;
+}
+button.cancel-btn:hover { background: #616161; }
 .warning {
   font-size: 12px;
   color: #e65100;
@@ -120,9 +125,10 @@ button.copy-btn:hover { background: #388e3c; }
 <body>
   <h2>Nest Auth Helper</h2>
   <p>Capture the Google Home callback for the <strong>ha-nest-protect</strong> Home Assistant integration.</p>
-  <p>Click the button, then open the sign-in link from Home Assistant in Incognito and finish signing in. Allow this extension in Incognito.</p>
+  <p>Click the button, then open the sign-in link from Home Assistant and finish signing in. If Google rejects the sign-in, try Incognito and allow this extension there.</p>
 
   <button id="extract_btn">Capture Google Home callback</button>
+  <button id="cancel_btn" class="cancel-btn" style="display:none;">Cancel</button>
 
   <div id="status_area"></div>
 

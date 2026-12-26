@@ -8,15 +8,18 @@ Captures the Google Home sign-in callback for the **ha-nest-protect** Home Assis
 2. Open `chrome://extensions`
 3. Enable **Developer mode**
 4. Click **Load unpacked** and select the unzipped folder
-5. Open the extension details and enable **Allow in Incognito**
 
 ## Usage
 
 1. In Home Assistant, choose **Use the Chrome Extension**
 2. Click the extension icon → **Capture Google Home callback**
-3. Open the Home Assistant sign-in link in an Incognito window and finish signing in
+3. Open the Home Assistant sign-in link and finish signing in
 4. On desktop the Google page can stay stuck on loading. That is normal.
 5. Open the extension again, copy the callback, and paste it into Home Assistant
+
+If you start a capture and don't finish signing in, click **Cancel**. The helper otherwise stays on **Waiting...**.
+
+If Google rejects the sign-in, enable **Allow in Incognito** and try again in an Incognito window.
 
 ## Permissions
 

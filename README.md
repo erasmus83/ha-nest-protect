@@ -8,7 +8,7 @@
 
 Custom component for Home Assistant to interact with Nest Protect devices. Google SDM doesn't support Nest Protect devices, so the core [Nest integration](https://www.home-assistant.io/integrations/nest/) won't work for Nest Protect.
 
-This version signs in as the **Google Home** app and reads Protects from Google Home's Foyer API. The Nest app / `home.nest.com` path is gone: Google is retiring that client, and this integration no longer offers Nest cookies or a master token.
+This version signs in as the **Google Home** app and reads Protects from Google Home's Foyer API. `home.nest.com` is being deprecated, and this integration no longer offers Nest cookies or a master token.
 
 It adds smoke and CO status, alarm hushed, online, battery health, battery level and the replacement date. Google Home does not send settings or the extra Nest diagnostics, so those entities are not created. An existing entry keeps its devices and history; leftover Nest entities stay in the registry as unavailable until you delete them.
 
@@ -40,32 +40,34 @@ Copy the `custom_components/nest_protect` to your custom_components folder and r
 ## Authentication
 
 > [!WARNING]
-> **Experimental.** This signs in as the Google Home app and uses an unofficial Google service, which Google might change or block at any time. Don't rely on it as your only smoke or CO alert: the Protect itself is the alarm.
+> This signs in as the Google Home app and uses an unofficial Google service, which Google might change or block at any time. Don't rely on it as your only smoke or CO alert: the Protect itself is the alarm.
 
-Home Assistant signs in as the **Google Home** app, not the Nest app, and reads your Protects from Google Home. It doesn't contact `home.nest.com`, and it needs no browser cookies or master token. Home Assistant stores a refresh token for that Google Home sign-in, in its configuration and backups.
+Home Assistant signs in as the **Google Home** app and reads your Protects from Google Home. Home Assistant stores a refresh token for that Google Home sign-in, in its configuration and backups.
 
-The Nest iOS OAuth client used by earlier experiments can disappear when Google retires the Nest app. This sign-in uses the Google Home / Chromecast client instead.
+The Nest iOS OAuth client can disappear when Google retires the Nest app. This sign-in uses the Google Home / Chromecast client instead.
 
 The setup form offers two ways to finish the same Google Home sign-in:
 
 - **Use the Chrome Extension** — the extension captures the callback Google tries to send to the Google Home app.
 - **Enter the callback manually** — you copy that callback from the browser Network tab.
 
-Use a **private / Incognito** window. A Chrome profile that is already signed in to Google is rejected as unsafe. On desktop the Google page can stay stuck on loading after sign-in. That is normal: Google tries to hand the result back to the Google Home app with the `com.google.sso.…` scheme, and a desktop browser has no handler for it. The Console then shows `Failed to launch 'com.google.sso.…' because the scheme does not have a registered handler.`
+A normal browser window is enough. If Google rejects the sign-in, try again in a private / Incognito window. On desktop the Google page can stay stuck on loading after sign-in. That is normal: Google tries to hand the result back to the Google Home app with the `com.google.sso.…` scheme, and a desktop browser has no handler for it. The Console then shows `Failed to launch 'com.google.sso.…' because the scheme does not have a registered handler.`
 
 ### Nest Auth Helper extension
 
-The **Nest Auth Helper** extension captures the Google Home callback. It no longer reads `home.nest.com` cookies.
+The **Nest Auth Helper** extension captures the Google Home callback.
 
 1. Download or unzip `nest-auth-helper.zip` and load it:
    - **Chrome/Edge**: go to `chrome://extensions`, enable **Developer mode**, and click **Load unpacked**.
    - **Firefox**: go to `about:debugging` → **This Firefox** → **Load Temporary Add-on**, and select `manifest.json`.
-1. Open the extension details and enable **Allow in Incognito**.
 1. In Home Assistant, choose **Use the Chrome Extension**.
 1. Click the extension icon → **Capture Google Home callback**.
-1. Right-click the sign-in link in the Home Assistant form and open it in a private / Incognito window.
+1. Open the sign-in link from the Home Assistant form.
 1. Sign in with the Google account that has your Protects, and allow access.
 1. When the page stays on loading, open the extension again, copy the callback, and paste it into Home Assistant.
+1. If you start a capture and don't finish it, open the extension and click **Cancel**.
+
+If Google rejects the sign-in, enable **Allow in Incognito** for the extension and repeat the flow in a private / Incognito window.
 
 The callback is the `com.google.sso.…:/authCallback` address with the one-time `authorization_code`. Home Assistant exchanges it for the Google Home refresh token. Keep the extension installed if you need to sign in again.
 
@@ -74,11 +76,13 @@ The callback is the `com.google.sso.…:/authCallback` address with the one-time
 If you prefer not to use the extension:
 
 1. In Home Assistant, choose **Enter the callback manually**.
-1. Right-click the sign-in link and open it in a private / Incognito window.
+1. Open the sign-in link.
 1. Open Developer Tools and select the **Network** tab.
 1. Sign in with the Google account that has your Protects, and allow access.
 1. When the page stays on loading, copy the **Location** value that starts with `com.google.sso.` and contains `authCallback`.
 1. Paste that value into Home Assistant within a few minutes.
+
+If Google rejects the sign-in, try again in a private / Incognito window.
 
 To switch an existing entry, go to **Settings → Devices & services → Nest Protect**, open the entry's menu (⋮) and choose **Reconfigure**, or use the re-authentication prompt. Home Assistant matches your Protects by the device ID that Nest gave them, so their devices, entities and history are kept. If it can't match them, it changes nothing.
 
