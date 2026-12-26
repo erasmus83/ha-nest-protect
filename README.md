@@ -6,18 +6,18 @@
 
 # Nest Protect integration for Home Assistant
 
-Custom component for Home Assistant to interact with Nest Protect devices via an undocumented and unofficial Nest API. Unfortunately, Google SDM doesn't support Nest Protect devices and thus the core [Nest integration](https://www.home-assistant.io/integrations/nest/) won't work for Nest Protect.
+Custom component for Home Assistant to interact with Nest Protect devices. Google SDM doesn't support Nest Protect devices, so the core [Nest integration](https://www.home-assistant.io/integrations/nest/) won't work for Nest Protect.
 
-This integration will add the most important sensors of your Nest Protect device (CO, heat and smoke) and the occupancy if your device is wired (to main power). In addition, it will expose several diagnostic and configuration entities. All sensor values will be updated real-time.
+This version signs in as the **Google Home** app and reads Protects from Google Home's Foyer API. The Nest app / `home.nest.com` path is gone: Google is retiring that client, and this integration no longer offers Nest cookies or a master token.
 
-Nest x Yale locks on the same account are also supported. Each lock exposes a `lock` entity (with `lock` / `unlock` actions) and a `sensor` for battery percentage.
+It adds smoke and CO status, alarm hushed, online, battery health, battery level and the replacement date. Google Home does not send settings or the extra Nest diagnostics, so those entities are not created. An existing entry keeps its devices and history; leftover Nest entities stay in the registry as unavailable until you delete them.
 
 ## Known limitations
 
 - Only Google Accounts are supported, there is no plan to support legacy Nest accounts
-- When Nest Protect (wired) occupancy is triggered, it will stay 'on' for 10 minutes. (API limitation)
-- Nest Protect firmware 5.0 and later (5.0rc31, 5.0rc38) no longer reports occupancy to Nest, so the occupancy sensor of those devices is shown as unavailable instead of a frozen value. It becomes available again once the Protect reports a change. ([#476](https://github.com/iMicknl/ha-nest-protect/issues/476))
 - Sign-in uses the Google Home app flow. Google can change or block that unofficial flow at any time.
+- Google Home is read-only for Protects. Pathlight, heads-up, steam check, nightly promise, night-light brightness, occupancy, heat status, line power, component tests, Nest × Yale locks and Nest temperature sensors are not available.
+- Don't rely on this as your only smoke or CO alert: the Protect itself is the alarm.
 
 ## Installation
 
@@ -82,18 +82,28 @@ If you prefer not to use the extension:
 
 To switch an existing entry, go to **Settings → Devices & services → Nest Protect**, open the entry's menu (⋮) and choose **Reconfigure**, or use the re-authentication prompt. Home Assistant matches your Protects by the device ID that Nest gave them, so their devices, entities and history are kept. If it can't match them, it changes nothing.
 
-Google Home sends less than Nest does. An entry that uses it has the following for each Protect:
+Google Home sends less than Nest did. Foyer is read-only for Protects, and this integration no longer uses the Nest API. An entry has the following for each Protect:
 
 - Smoke and CO status and alarm state. A state that Google doesn't send, or that the integration doesn't recognise, is unknown and never OK. An alarm is always an emergency, because Google Home doesn't tell a warning or a test apart.
 - Alarm hushed, online, battery health and replacement date.
-- Battery level and voltage. Google Home rounds the voltage down to 0.1 V, so the level can be about 10 percentage points out.
+- Battery level and voltage. Google Home rounds the voltage down to 0.1 V, so the level can be about 10 percentage points out. The voltage sensor is disabled by default; leave it in the registry.
 
-It doesn't have the following. If you switch an existing entry, these entities become unavailable:
+It doesn't have the following. A new setup never creates them. If you switch an existing entry, Home Assistant keeps the old registry rows and they show as **unavailable** (restored):
 
-- Settings: pathlight, nightly promise, heads-up and steam check.
-- Heat status, occupancy, line power, CO previous peak, component tests and the dates of the last tests.
+- Settings: pathlight, pathlight always on, night-light brightness, nightly promise, heads-up and steam check.
+- Heat status, occupancy, line power, removed from base, CO previous peak, component tests and the dates of the last tests.
 - The home's safety warnings and failures.
 - Temperature sensors and Nest × Yale locks.
+
+Those leftover entities do not come back. Reloading the integration does not delete them.
+
+### Clean up leftover entities
+
+1. Open **Settings → Devices & services → Entities**.
+2. Filter **Integration** to Nest Protect and **Status** to Unavailable.
+3. Select those entities and choose **Remove selected** / **Delete**.
+
+You can also open a Protect device, click an unavailable entity, and delete it there. Leave the smoke, CO, online, battery and replace-by entities, and the disabled battery-voltage sensors. Battery Notes entities (`Battery+`, `Battery type`, …) belong to another integration; do not delete those.
 
 Home Assistant asks for the state of your Protects every 30 seconds. If Google leaves one Protect's readings out of three answers in a row, its entities become unknown. If there's no answer at all for five minutes, all the entities become unavailable.
 
