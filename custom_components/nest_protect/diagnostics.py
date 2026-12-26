@@ -14,6 +14,7 @@ from . import HomeAssistantNestProtectData, NestProtectConfigEntry
 from .const import (
     CONF_ANDROID_ID,
     CONF_COOKIES,
+    CONF_FOYER_DEVICE_ID,
     CONF_FOYER_TOKEN,
     CONF_GOOGLE_EMAIL,
     CONF_ISSUE_TOKEN,
@@ -29,6 +30,7 @@ from .pynest.models import FirstDataAPIResponse
 TO_REDACT = [
     CONF_ANDROID_ID,
     CONF_COOKIES,
+    CONF_FOYER_DEVICE_ID,
     CONF_FOYER_TOKEN,
     CONF_GOOGLE_EMAIL,
     CONF_ISSUE_TOKEN,

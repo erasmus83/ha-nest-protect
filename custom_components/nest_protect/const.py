@@ -26,12 +26,15 @@ CONF_ANDROID_ID: Final = "android_id"
 CONF_OAUTH_TOKEN: Final = "oauth_token"
 # Refresh token for Google Home's Foyer API. Entries that have it never contact Nest.
 CONF_FOYER_TOKEN: Final = "foyer_token"
+# Device ID minted with the Google Home sign-in. issuetoken needs it to renew.
+CONF_FOYER_DEVICE_ID: Final = "foyer_device_id"
 CONF_REDIRECT: Final = "redirect"
 # Option: structure IDs of the homes to add. Absent means every home.
 CONF_HOMES: Final = "homes"
 CREDENTIAL_KEYS: Final = (
     CONF_ANDROID_ID,
     CONF_COOKIES,
+    CONF_FOYER_DEVICE_ID,
     CONF_FOYER_TOKEN,
     CONF_GOOGLE_EMAIL,
     CONF_ISSUE_TOKEN,

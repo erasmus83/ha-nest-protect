@@ -93,7 +93,9 @@ If you prefer not to use the extension, you can extract the credentials manually
 > [!WARNING]
 > **Experimental.** This uses an unofficial Google service, which Google might change or block at any time. Don't rely on it as your only smoke or CO alert: the Protect itself is the alarm.
 
-This method reads your Protects from Google Home. It doesn't contact `home.nest.com`, and it needs no browser cookies or master token. Home Assistant stores a token that is limited to your Nest account, in its configuration and backups.
+This method signs in as the **Google Home** app, not the Nest app, and reads your Protects from Google Home. It doesn't contact `home.nest.com`, and it needs no browser cookies or master token. Home Assistant stores a refresh token for that Google Home sign-in, in its configuration and backups.
+
+The Nest iOS OAuth client used by earlier experiments can disappear when Google retires the Nest app. This sign-in uses the Google Home / Chromecast client instead.
 
 To sign in, choose **Google Home (experimental)** and follow the steps in the form. You need Chrome on a computer, because you copy a value from its Developer Tools.
 

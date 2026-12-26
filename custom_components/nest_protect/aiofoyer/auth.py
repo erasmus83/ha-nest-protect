@@ -1,23 +1,22 @@
-"""Sign in to Google for Nest access only, and send requests to it.
+"""Sign in as the Google Home app, and send requests to Foyer.
 
-Signing in is the standard OAuth flow for installed apps, with PKCE. It gives a
-refresh token that is limited to the permissions shown on Google's sign-in page,
-unlike a master token or browser cookies, which cover the whole Google account.
+The Nest iOS client that #728 used can disappear with the Nest app in January
+2027. This flow uses the Google Home / Chromecast iOS client instead: Google's
+authadvice endpoint, a browser sign-in, then a refresh token that is renewed
+with issuetoken. home.nest.com is not contacted.
 """
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import json
 import logging
 import re
-import secrets
 import time
+import uuid
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 from aiohttp import ClientError, ClientTimeout
 
@@ -26,25 +25,38 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+ADVICE_URL = "https://oauthaccountmanager.googleapis.com/v1/authadvice"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
+ISSUE_TOKEN_URL = "https://oauthaccountmanager.googleapis.com/v1/issuetoken"
+USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo"
 
-# The Nest app for iOS. Google only accepts this redirect address for it: the
-# client ID reversed, which is the standard address for an iOS app.
-_CLIENT = "733249279899-1gpkq9duqmdp55a7e5lft1pr2smumdla"
-CLIENT_ID = f"{_CLIENT}.apps.googleusercontent.com"
-REDIRECT_URI = f"com.googleusercontent.apps.{_CLIENT}:/oauth2redirect"
+# Google Home / Chromecast for iOS. Not the Nest app.
+CLIENT_ID = "498579633514-hhlrn8mcjv1427j0s19dgfoe5cqaba4l.apps.googleusercontent.com"
+MEDIATOR_CLIENT_ID = "936475272427.apps.googleusercontent.com"
+REDIRECT_URI = (
+    "com.google.sso.498579633514-hhlrn8mcjv1427j0s19dgfoe5cqaba4l:/authCallback"
+)
+PACKAGE_NAME = "com.google.Chromecast"
+APP_VERSION = "3.11"
+LIB_VER = "3.4"
+USER_AGENT = "com.google.Chromecast/3.11 iSL/3.4 iPhone/17.5 hw/iPhone15_2 (gzip)"
+# safarivc answers 400 to a desktop Chrome UA. Safari gets the 302 to sign-in.
+SAFARI_USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/18.1 Safari/605.1.15"
+)
 
-# A Google permission, not a nest.com one. Google blocks the sign-in if this client
-# also asks for the homegraph permission ("Some requested scopes cannot be shown").
-SCOPE = "https://www.googleapis.com/auth/nest-account"
+# nest-account is a Google permission, not a nest.com session. homegraph is
+# optional: Foyer accepted nest-account alone in #728.
+SCOPES = (
+    "https://www.googleapis.com/auth/userinfo.profile",
+    "https://www.googleapis.com/auth/userinfo.email",
+    "https://www.googleapis.com/auth/nest-account",
+)
 
-# Finds the address in whatever was pasted, such as a whole header line.
-_REDIRECT_PATTERN = re.compile(re.escape(REDIRECT_URI) + r"\?[^\s'\"<>]+")
+_REDIRECT_PATTERN = re.compile(re.escape(REDIRECT_URI) + r"[^\s'\"<>]*")
 
-# Stop using an access token this long before it expires.
 _EXPIRY_MARGIN_SECONDS = 300
-
 TIMEOUT = ClientTimeout(total=30)
 
 
@@ -82,7 +94,6 @@ async def post(
     Return the status and the JSON that Google sent, or None if it isn't JSON.
     """
     try:
-        # A redirect could pass a token on to another address, so don't follow one.
         async with session.post(
             url, data=data, headers=headers, timeout=TIMEOUT, allow_redirects=False
         ) as response:
@@ -111,6 +122,8 @@ class Tokens:
     account_id: str = field(repr=False)
     """Google's ID for the account, which never changes."""
     email: str | None = field(repr=False)
+    device_id: str = field(repr=False)
+    """The device ID minted for this Google Home sign-in. Needed to renew."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,94 +144,160 @@ class Login:
     """A sign-in that has been started, and is waiting for the user."""
 
     url: str
-    state: str = field(repr=False)
     verifier: str = field(repr=False)
+    device_id: str = field(repr=False)
+    redirect_uri: str
 
     async def finish(self, session: ClientSession, pasted: str) -> Tokens:
         """Swap the address that Google redirected the browser to for tokens."""
-        match = _REDIRECT_PATTERN.search(pasted)
-        if match is None:
-            raise FoyerAuthError(
-                "That isn't the address Google redirected to. "
-                f"It starts with {REDIRECT_URI}"
-            )
-        query = parse_qs(urlsplit(match.group()).query)
+        code = _callback_code(pasted)
+        reply = await _exchange_code(session, code, self.verifier, self.redirect_uri)
+        refresh_token = _text(reply, "refresh_token")
+        access = await refresh_access_token(session, refresh_token, self.device_id)
+        account_id, email = await _account(session, access.value)
+        return Tokens(refresh_token, account_id, email, self.device_id)
 
-        # Check this first, so that nothing from another sign-in is acted on.
-        state = query.get("state", [""])[0]
-        if not secrets.compare_digest(state.encode(), self.state.encode()):
-            raise FoyerAuthError("That address is from a different sign-in link")
-        if error := query.get("error"):
-            raise FoyerAuthError(f"Google didn't complete the sign-in: {error[0]}")
-        if not (code := query.get("code")):
-            raise FoyerAuthError("That address is incomplete: it has no code")
 
-        reply = await _request_tokens(
-            session,
+async def start_login(session: ClientSession) -> Login:
+    """Ask Google Home for a sign-in URL the user can open in Chrome."""
+    device_id = str(uuid.uuid4()).upper()
+    status, content = await post(
+        session,
+        ADVICE_URL,
+        json.dumps(
             {
-                "grant_type": "authorization_code",
-                "code": code[0],
-                "code_verifier": self.verifier,
+                "external_browser": True,
+                "report_user_id": True,
+                "system_version": "17.5",
+                "app_version": APP_VERSION,
+                "user_id": [],
+                "safari_authentication_session": False,
+                "request_trigger": "ADD_ACCOUNT",
+                "lib_ver": LIB_VER,
+                "package_name": PACKAGE_NAME,
                 "redirect_uri": REDIRECT_URI,
-            },
-        )
-
-        # Google can let the user untick a permission on the sign-in page.
-        if SCOPE not in _text(reply, "scope").split():
-            raise FoyerAuthError("Google didn't grant access to Nest")
-        account = _decode_id_token(_text(reply, "id_token"))
-        return Tokens(
-            _text(reply, "refresh_token"), _text(account, "sub"), account.get("email")
-        )
-
-
-def start_login() -> Login:
-    """Start a sign-in. The user opens the `url` of the result in a browser."""
-    state = secrets.token_urlsafe(32)
-    verifier = secrets.token_urlsafe(64)
-    digest = hashlib.sha256(verifier.encode()).digest()
-    query = urlencode(
+                "device_name": "iPhone",
+                "client_id": CLIENT_ID,
+                "mediator_client_id": MEDIATOR_CLIENT_ID,
+                "device_id": device_id,
+                "hl": "en-US",
+                "device_model": "iPhone15,2",
+            }
+        ),
         {
-            "client_id": CLIENT_ID,
-            "redirect_uri": REDIRECT_URI,
-            "response_type": "code",
-            "scope": f"openid email {SCOPE}",
-            "state": state,
-            "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode(),
-            "code_challenge_method": "S256",
-        }
+            "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
+            "Accept-Language": "en-US,en;q=0.9",
+        },
     )
-    return Login(f"{AUTHORIZE_URL}?{query}", state, verifier)
+    if not isinstance(content, dict):
+        raise FoyerResponseError(
+            f"Google's sign-in advice isn't a JSON object (HTTP {status})"
+        )
+    if status != HTTPStatus.OK:
+        raise FoyerRefusedError(
+            f"Google refused to start a Google Home sign-in (HTTP {status})"
+        )
+    if content.get("iosguard_challenge"):
+        raise FoyerAuthError(
+            "Google asked for the Google Home app's device check. "
+            "This build can't complete that check."
+        )
+    verifier = content.get("code_verifier")
+    uri = content.get("uri")
+    if not isinstance(verifier, str) or not verifier:
+        raise FoyerResponseError("Google's sign-in advice has no code verifier")
+    if not isinstance(uri, str) or not uri:
+        raise FoyerResponseError("Google's sign-in advice has no sign-in URL")
+    return Login(
+        await _browser_url(session, uri),
+        verifier,
+        device_id,
+        REDIRECT_URI,
+    )
 
 
 async def refresh_access_token(
-    session: ClientSession, refresh_token: str
+    session: ClientSession, refresh_token: str, device_id: str
 ) -> AccessToken:
-    """Get a new access token."""
-    reply = await _request_tokens(
-        session, {"grant_type": "refresh_token", "refresh_token": refresh_token}
+    """Get a new access token for the Google Home client."""
+    status, content = await post(
+        session,
+        ISSUE_TOKEN_URL,
+        urlencode(
+            {
+                "app_id": PACKAGE_NAME,
+                "client_id": CLIENT_ID,
+                "device_id": device_id,
+                "hl": "en-US",
+                "lib_ver": LIB_VER,
+                "passcode_present": "YES",
+                "response_type": "token",
+                "scope": " ".join(SCOPES),
+            }
+        ),
+        {
+            "Authorization": f"Bearer {refresh_token}",
+            "x-oauth-client-id": CLIENT_ID,
+            "User-Agent": USER_AGENT,
+            "Accept-Language": "en-US,en;q=0.9",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
     )
-    lifetime = reply["expires_in"]
-    _LOGGER.debug(
-        "Google issued a new access token for %s seconds%s",
-        lifetime,
-        ", and a new refresh token" if "refresh_token" in reply else "",
-    )
-    return AccessToken(
-        _text(reply, "access_token"), time.time() + lifetime - _EXPIRY_MARGIN_SECONDS
-    )
-
-
-async def _request_tokens(
-    session: ClientSession, form: dict[str, str]
-) -> dict[str, Any]:
-    """Call Google's token endpoint."""
-    status, content = await post(session, TOKEN_URL, {"client_id": CLIENT_ID, **form})
     if not isinstance(content, dict):
         raise FoyerResponseError(
             f"Google's token reply isn't a JSON object (HTTP {status})"
         )
+    if status in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN) or content.get(
+        "error"
+    ) in {"invalid_grant", "invalid_client", "unauthorized_client", "access_denied"}:
+        raise FoyerAuthError(
+            "Google rejected this sign-in. It has expired, been used or been revoked"
+        )
+    if status != HTTPStatus.OK:
+        raise FoyerRefusedError(f"Google refused to issue a token (HTTP {status})")
+    token = next(
+        (
+            content[key]
+            for key in ("token", "accessToken", "access_token")
+            if isinstance(content.get(key), str) and content[key]
+        ),
+        None,
+    )
+    if token is None:
+        raise FoyerResponseError("Google's token reply has no access token")
+    lifetime = content.get("expires_in", content.get("expiresIn", 3600))
+    try:
+        seconds = int(lifetime)
+    except TypeError, ValueError:
+        seconds = 3600
+    _LOGGER.debug(
+        "Google issued a new Google Home access token for %s seconds", seconds
+    )
+    return AccessToken(token, time.time() + max(seconds, 1) - _EXPIRY_MARGIN_SECONDS)
 
+
+async def _exchange_code(
+    session: ClientSession, code: str, verifier: str, redirect_uri: str
+) -> dict[str, Any]:
+    """Swap the authorization code for a refresh token."""
+    status, content = await post(
+        session,
+        TOKEN_URL,
+        {
+            "client_id": MEDIATOR_CLIENT_ID,
+            "code": code,
+            "code_verifier": verifier,
+            "redirect_uri": f"{redirect_uri}?login=code",
+            "grant_type": "authorization_code",
+            "scope": "https://www.google.com/accounts/OAuthLogin",
+        },
+        {"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"},
+    )
+    if not isinstance(content, dict):
+        raise FoyerResponseError(
+            f"Google's token reply isn't a JSON object (HTTP {status})"
+        )
     if status != HTTPStatus.OK:
         error = content.get("error")
         if error == "invalid_grant":
@@ -231,14 +310,82 @@ async def _request_tokens(
     return content
 
 
-def _decode_id_token(token: str) -> dict[str, Any]:
-    """Return who signed in.
+async def _account(session: ClientSession, access_token: str) -> tuple[str, str | None]:
+    """Return the Google account id and email for this access token."""
+    try:
+        async with session.get(
+            USERINFO_URL,
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=TIMEOUT,
+            allow_redirects=False,
+        ) as response:
+            status, body = response.status, await response.read()
+    except (ClientError, TimeoutError) as error:
+        raise FoyerUnavailableError(
+            f"Couldn't reach Google ({type(error).__name__})"
+        ) from error
+    if status != HTTPStatus.OK:
+        raise FoyerAuthError("Google didn't say which account signed in")
+    try:
+        content = json.loads(body)
+    except ValueError as error:
+        raise FoyerResponseError("Google's account reply isn't JSON") from error
+    account_id = content.get("id")
+    if not isinstance(account_id, str) or not account_id:
+        raise FoyerResponseError("Google's account reply has no id")
+    email = content.get("email")
+    return account_id, email if isinstance(email, str) else None
 
-    The signature doesn't need checking, because the token comes straight from Google
-    over HTTPS.
-    """
-    payload = token.split(".")[1]
-    return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+
+async def _browser_url(session: ClientSession, uri: str) -> str:
+    """Turn the safarivc URL into one Chrome can open."""
+    parsed = urlsplit(uri)
+    if parsed.scheme != "https" or parsed.netloc != "accounts.google.com":
+        raise FoyerResponseError(
+            "Google's sign-in URL isn't an accounts.google.com address"
+        )
+    if parsed.path != "/embedded/setup/v2/safarivc":
+        return uri
+    try:
+        async with session.get(
+            uri,
+            headers={"User-Agent": SAFARI_USER_AGENT},
+            timeout=TIMEOUT,
+            allow_redirects=False,
+        ) as response:
+            location = response.headers.get("Location")
+            status = response.status
+    except (ClientError, TimeoutError) as error:
+        raise FoyerUnavailableError(
+            f"Couldn't reach Google ({type(error).__name__})"
+        ) from error
+    if status not in {301, 302, 303, 307, 308} or not location:
+        raise FoyerAuthError("Google didn't start the Google Home sign-in page")
+    next_url = urljoin(uri, location)
+    next_parsed = urlsplit(next_url)
+    if next_parsed.scheme != "https" or next_parsed.netloc != "accounts.google.com":
+        raise FoyerResponseError(
+            "Google redirected the sign-in off accounts.google.com"
+        )
+    return next_url
+
+
+def _callback_code(pasted: str) -> str:
+    """Return the authorization code from a pasted callback address."""
+    match = _REDIRECT_PATTERN.search(pasted.strip())
+    if match is None:
+        raise FoyerAuthError(
+            "That isn't the address Google redirected to. "
+            f"It starts with {REDIRECT_URI}"
+        )
+    parsed = urlsplit(match.group())
+    query = parse_qs(parsed.query)
+    if error := query.get("error"):
+        raise FoyerAuthError(f"Google didn't complete the sign-in: {error[0]}")
+    code = (query.get("code") or [""])[0]
+    if not code:
+        raise FoyerAuthError("That address is incomplete: it has no code")
+    return code
 
 
 def _text(reply: dict[str, Any], key: str) -> str:

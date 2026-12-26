@@ -18,7 +18,7 @@ from custom_components.nest_protect.aiofoyer import (
     Protect,
     ProtectState,
 )
-from custom_components.nest_protect.aiofoyer.auth import TOKEN_URL
+from custom_components.nest_protect.aiofoyer.auth import ISSUE_TOKEN_URL
 
 from .conftest import (
     ATTRIBUTES,
@@ -27,7 +27,6 @@ from .conftest import (
     ID,
     OTHER_IDS,
     STATES_URL,
-    TOKEN_REPLY,
     TYPE,
     device,
     error_reply,
@@ -53,8 +52,10 @@ HOME = Home("home", "Home", (PROTECT,))
 @pytest.fixture
 def client(google, session) -> FoyerClient:
     """Return a client that can get an access token."""
-    google.post(TOKEN_URL, json=TOKEN_REPLY)
-    return FoyerClient(session, "secret-refresh-token")
+    google.post(
+        ISSUE_TOKEN_URL, json={"token": "secret-access-token", "expires_in": 3599}
+    )
+    return FoyerClient(session, "secret-refresh-token", "device-1")
 
 
 @pytest.fixture

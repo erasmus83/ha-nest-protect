@@ -34,6 +34,7 @@ from .const import (
     CONF_ANDROID_ID,
     CONF_AUTH_CODE,
     CONF_COOKIES,
+    CONF_FOYER_DEVICE_ID,
     CONF_FOYER_TOKEN,
     CONF_GOOGLE_EMAIL,
     CONF_HOMES,
@@ -395,16 +396,31 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> FlowResult:
         """Handle signing in to Google Home, which doesn't involve Nest.
 
-        Google redirects to an address that only the Nest app can open, so the user
-        copies it from the browser's developer tools.
+        Google redirects to an address that only the Google Home app can open, so
+        the user copies it from the browser's developer tools.
         """
-        if self._foyer_login is None:
-            self._foyer_login = start_login()
+        session = async_create_clientsession(self.hass)
         errors: dict[str, str] = {}
+        if self._foyer_login is None:
+            try:
+                self._foyer_login = await start_login(session)
+            except FoyerUnavailableError:
+                errors["base"] = "cannot_connect"
+            except FoyerError as err:
+                LOGGER.error("Google Home sign-in failed: %s", err)
+                errors["base"] = "unknown"
+            if self._foyer_login is None:
+                return self.async_show_form(
+                    step_id="google_home",
+                    data_schema=vol.Schema({vol.Required(CONF_REDIRECT): str}),
+                    description_placeholders={
+                        "login_url": "https://accounts.google.com"
+                    },
+                    errors=errors,
+                )
 
         if user_input:
             pasted = user_input[CONF_REDIRECT].strip()
-            session = async_create_clientsession(self.hass)
             try:
                 # The address works only once, so keep the tokens in case a later
                 # step fails and the user tries again.
@@ -412,7 +428,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     tokens = await self._foyer_login.finish(session, pasted)
                     self._foyer_tokens = (pasted, tokens)
                 tokens = self._foyer_tokens[1]
-                client = FoyerClient(session, tokens.refresh_token)
+                client = FoyerClient(session, tokens.refresh_token, tokens.device_id)
                 homes = [home for home in await client.get_homes() if home.protects]
             except FoyerAuthError as err:
                 LOGGER.debug("Google Home sign-in failed: %s", err)
@@ -464,6 +480,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         data = {
             CONF_FOYER_TOKEN: tokens.refresh_token,
+            CONF_FOYER_DEVICE_ID: tokens.device_id,
             CONF_ACCOUNT_TYPE: self._default_account_type,
         }
         email = tokens.email or "Google Home"

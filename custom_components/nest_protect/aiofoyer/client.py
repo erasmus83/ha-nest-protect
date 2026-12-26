@@ -247,10 +247,13 @@ def _timestamp(seconds: str) -> datetime | None:
 class FoyerClient:
     """Read homes and Protects from Foyer."""
 
-    def __init__(self, session: ClientSession, refresh_token: str) -> None:
-        """Initialize with the refresh token from signing in."""
+    def __init__(
+        self, session: ClientSession, refresh_token: str, device_id: str
+    ) -> None:
+        """Initialize with the refresh token and device ID from signing in."""
         self._session = session
         self._refresh_token = refresh_token
+        self._device_id = device_id
         self._access_token: AccessToken | None = None
         self.access_tokens_issued = 0
 
@@ -306,7 +309,7 @@ class FoyerClient:
         """Send a request with a valid access token."""
         if self._access_token is None or not self._access_token.is_usable:
             self._access_token = await refresh_access_token(
-                self._session, self._refresh_token
+                self._session, self._refresh_token, self._device_id
             )
             self.access_tokens_issued += 1
         return await post(

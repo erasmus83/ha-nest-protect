@@ -31,6 +31,7 @@ from .aiofoyer import (
 )
 from .const import (
     BACKOFF_INTERVALS,
+    CONF_FOYER_DEVICE_ID,
     CONF_FOYER_TOKEN,
     CONF_HOMES,
     DOMAIN,
@@ -101,7 +102,9 @@ class FoyerCoordinator(DataUpdateCoordinator[dict[str, ProtectState]]):
             update_interval=timedelta(seconds=FOYER_POLL_SECONDS),
         )
         self.client = FoyerClient(
-            async_create_clientsession(hass), entry.data[CONF_FOYER_TOKEN]
+            async_create_clientsession(hass),
+            entry.data[CONF_FOYER_TOKEN],
+            entry.data[CONF_FOYER_DEVICE_ID],
         )
         self._homes: list[Home] = []
         self._homes_read_at = 0.0

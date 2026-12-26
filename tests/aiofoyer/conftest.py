@@ -20,6 +20,8 @@ from custom_components.nest_protect.aiofoyer.client import FOYER_URL
 
 HOMES_URL = f"{FOYER_URL}StructuresService/GetHomeGraph"
 STATES_URL = f"{FOYER_URL}HomeControlService/GetTraits"
+SIGNIN_URL = "https://accounts.google.com/v3/signin/identifier?continue=google-home"
+SAFARIVC_URL = "https://accounts.google.com/embedded/setup/v2/safarivc?as=test"
 
 # Field numbers of a device, for tests that change one
 ID, TYPE, HARDWARE, ATTRIBUTES, OTHER_IDS = 1, 6, 17, 20, 39
@@ -33,11 +35,26 @@ def id_token(**claims: str) -> str:
 
 
 TOKEN_REPLY = {
-    "access_token": "secret-access-token",
+    "access_token": "secret-oauthlogin-token",
     "refresh_token": "secret-refresh-token",
     "expires_in": 3599,
-    "scope": "openid https://www.googleapis.com/auth/nest-account",
-    "id_token": id_token(),
+    "scope": "https://www.google.com/accounts/OAuthLogin",
+}
+
+ADVICE_REPLY = {
+    "advice_code": "EXTERNAL",
+    "code_verifier": "secret-code-verifier",
+    "uri": SAFARIVC_URL,
+}
+
+ISSUE_REPLY = {
+    "token": "secret-access-token",
+    "expires_in": 3599,
+}
+
+USERINFO_REPLY = {
+    "id": "123",
+    "email": "secret@example.com",
 }
 
 

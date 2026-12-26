@@ -24,7 +24,13 @@ from pytest_homeassistant.test_util.aiohttp import (
     AiohttpClientMockResponse,
 )
 
-from custom_components.nest_protect.aiofoyer.auth import REDIRECT_URI, TOKEN_URL
+from custom_components.nest_protect.aiofoyer.auth import (
+    ADVICE_URL,
+    ISSUE_TOKEN_URL,
+    REDIRECT_URI,
+    TOKEN_URL,
+    USERINFO_URL,
+)
 from custom_components.nest_protect.const import DOMAIN
 from custom_components.nest_protect.diagnostics import (
     async_get_config_entry_diagnostics,
@@ -32,17 +38,21 @@ from custom_components.nest_protect.diagnostics import (
 )
 
 from .aiofoyer.conftest import (
+    ADVICE_REPLY,
     ATTRIBUTES,
     HOMES_URL,
+    ISSUE_REPLY,
     OTHER_IDS,
+    SAFARIVC_URL,
+    SIGNIN_URL,
     STATES_URL,
     TOKEN_REPLY,
+    USERINFO_REPLY,
     attributes,
     device,
     error_reply,
     home,
     homes_reply,
-    id_token,
     offline_state,
     state,
     states_reply,
@@ -66,7 +76,12 @@ class FakeGoogle:
         self.states_status = 200
         self.homes_status = 200
         self.token_reply: dict[str, Any] = TOKEN_REPLY
+        self.userinfo_reply: dict[str, Any] = USERINFO_REPLY
+        mocker.post(ADVICE_URL, json=ADVICE_REPLY)
+        mocker.get(SAFARIVC_URL, status=302, headers={"Location": SIGNIN_URL})
         mocker.post(TOKEN_URL, side_effect=self._tokens)
+        mocker.post(ISSUE_TOKEN_URL, json=ISSUE_REPLY)
+        mocker.get(USERINFO_URL, side_effect=self._userinfo)
         mocker.post(HOMES_URL, side_effect=self._homes)
         mocker.post(STATES_URL, side_effect=self._states)
 
@@ -76,6 +91,9 @@ class FakeGoogle:
 
     async def _tokens(self, *_: object) -> AiohttpClientMockResponse:
         return AiohttpClientMockResponse("post", TOKEN_URL, json=self.token_reply)
+
+    async def _userinfo(self, *_: object) -> AiohttpClientMockResponse:
+        return AiohttpClientMockResponse("get", USERINFO_URL, json=self.userinfo_reply)
 
     async def _homes(self, *_: object) -> AiohttpClientMockResponse:
         devices = [device(protect) for protect in self.protects]
@@ -102,7 +120,12 @@ def google(aioclient_mock: AiohttpClientMocker) -> FakeGoogle:
 def entry(hass: HomeAssistant) -> MockConfigEntry:
     """Return an entry that signed in to Google Home."""
     return _add_entry(
-        hass, unique_id="google.123", data={"foyer_token": "secret-refresh-token"}
+        hass,
+        unique_id="google.123",
+        data={
+            "foyer_token": "secret-refresh-token",
+            "foyer_device_id": "device-1",
+        },
     )
 
 
@@ -185,7 +208,9 @@ async def test_switching_from_nest_keeps_devices_and_entities(
     (before,) = dr.async_entries_for_config_entry(
         dr.async_get(hass), nest_entry.entry_id
     )
-    hass.config_entries.async_update_entry(nest_entry, data={"foyer_token": "secret"})
+    hass.config_entries.async_update_entry(
+        nest_entry, data={"foyer_token": "secret", "foyer_device_id": "device-1"}
+    )
 
     await _set_up(hass, nest_entry)
 
@@ -319,7 +344,9 @@ async def test_only_protects_of_other_homes_are_removed(
     _register(hass, nest_entry, "06AA01AC00000002", "topaz.18B4300000000002")
     google.homes = _two_homes()
     hass.config_entries.async_update_entry(
-        nest_entry, data={"foyer_token": "secret"}, options={"homes": ["home-1"]}
+        nest_entry,
+        data={"foyer_token": "secret", "foyer_device_id": "device-1"},
+        options={"homes": ["home-1"]},
     )
 
     await _set_up(hass, nest_entry)
@@ -596,11 +623,9 @@ async def _paste(
     hass: HomeAssistant, form: FlowResult, code: str = "4/0Acode"
 ) -> FlowResult:
     """Sign in with the form's link, and submit the address Google redirects to."""
-    login_url = form["description_placeholders"]["login_url"]
-    login_state = login_url.partition("&state=")[2].partition("&")[0]
     result = await hass.config_entries.flow.async_configure(
         form["flow_id"],
-        {"redirect": f"{REDIRECT_URI}?state={login_state}&code={code}"},
+        {"redirect": f"{REDIRECT_URI}?login=code&code={code}"},
     )
     await hass.async_block_till_done()
     return result
@@ -617,7 +642,9 @@ async def test_signing_in_creates_an_entry(
     assert result["data"] == {
         "account_type": "production",
         "foyer_token": "secret-refresh-token",
+        "foyer_device_id": result["data"]["foyer_device_id"],
     }
+    assert result["data"]["foyer_device_id"]
     assert result["result"].unique_id == "google.123"
     assert result["result"].state is ConfigEntryState.LOADED
 
@@ -665,7 +692,9 @@ async def test_switching_an_entry_replaces_its_nest_credentials(
     assert nest_entry.data == {
         "account_type": "production",
         "foyer_token": "secret-refresh-token",
+        "foyer_device_id": nest_entry.data["foyer_device_id"],
     }
+    assert nest_entry.data["foyer_device_id"]
     assert hass.states.get(SMOKE).state == "off"
 
 
@@ -689,7 +718,7 @@ async def test_another_google_account_is_refused(
     hass: HomeAssistant, google: FakeGoogle, entry: MockConfigEntry
 ) -> None:
     """An entry stays with the account that it was created for."""
-    google.token_reply = {**TOKEN_REPLY, "id_token": id_token(sub="456")}
+    google.userinfo_reply = {**USERINFO_REPLY, "id": "456"}
 
     result = await _paste(hass, await _open_form(hass, entry))
 
