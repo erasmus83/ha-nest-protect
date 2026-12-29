@@ -124,9 +124,28 @@ async def answer_challenge(
     return pack_challenge_response(result, challenge_id, request_id)
 
 
+def _bundled_node() -> str | None:
+    """Return the Node.js binary installed by the nodejs-wheel-binaries package."""
+    try:
+        import nodejs_wheel  # noqa: PLC0415 - optional, only needed at sign-in
+    except ImportError:
+        return None
+    binary = Path(nodejs_wheel.__file__).parent / "bin" / "node"
+    if binary.is_file() and not os.access(binary, os.X_OK):
+        try:
+            binary.chmod(binary.stat().st_mode | 0o111)
+        except OSError:
+            return None
+    return str(binary)
+
+
 def find_node() -> str:
-    """Return a Node.js binary that can run the challenge solver."""
-    for candidate in _NODE_CANDIDATES:
+    """Return a Node.js binary that can run the challenge solver.
+
+    An explicit NEST_PROTECT_NODE, a binary under /config or one on PATH wins;
+    otherwise use the copy that Home Assistant installs from the manifest.
+    """
+    for candidate in (*_NODE_CANDIDATES, shutil.which("node"), _bundled_node()):
         if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
             return candidate
     raise _auth_error("Google Home sign-in needs Node.js to complete the device check")
