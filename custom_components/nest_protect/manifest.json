@@ -29,7 +29,8 @@
   "requirements": [
     "protobuf>=6.31.1",
     "googleapis-common-protos>=1.56.0",
-    "gpsoauth>=2.0.0"
+    "gpsoauth>=2.0.0",
+    "nodejs-wheel-binaries==24.19.0"
   ],
-  "version": "1.0.0"
+  "version": "1.0.1"
 }
